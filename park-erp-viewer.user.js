@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Park ERP 근태 맞춤 보기
 // @namespace    attendance-viewer
-// @version      6.4.10
+// @version      6.4.11
 // @description  Park ERP 근무내역을 실시간 오늘 상태와 주차별 요약으로 표시합니다.
 // @match        *://erp.parksystems.com/*
 // @run-at       document-start
@@ -16,7 +16,7 @@
     const BUTTON_ID = "attendance-viewer-button";
     const PANEL_ID = "attendance-viewer-panel";
     const STYLE_ID = "attendance-viewer-style";
-    const CURRENT_VERSION = "6.4.10";
+    const CURRENT_VERSION = "6.4.11";
     const LATEST_SCRIPT_META_URL =
         "https://update.greasyfork.org/scripts/589938/Park%20ERP%20%EA%B7%BC%ED%83%9C%20%EB%A7%9E%EC%B6%A4%20%EB%B3%B4%EA%B8%B0.meta.js";
     const UPDATE_CHECK_CACHE_KEY =
@@ -1901,6 +1901,13 @@
 
     function getPaidWorkHours(row) {
         const value = Number(row.PaidWkCnt ?? 0);
+        const labels = [row.WkItemName, row.SMStatusName, row.WkStatusName];
+        const isDailyAnnualLeave = labels.some(label =>
+            /^연차\s*[（(]\s*일\s*[）)]$/.test(String(label ?? "").trim())
+        );
+        if ((!Number.isFinite(value) || value === 0) && isDailyAnnualLeave) {
+            return STANDARD_WORK_MINUTES / 60;
+        }
 
         return Number.isFinite(value)
             ? Math.max(0, value)
