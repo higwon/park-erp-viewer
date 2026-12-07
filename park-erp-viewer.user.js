@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Park ERP 근태 맞춤 보기
 // @namespace    attendance-viewer
-// @version      6.4.12
+// @version      6.4.13
 // @description  Park ERP 근무내역을 실시간 오늘 상태와 주차별 요약으로 표시합니다.
 // @match        *://erp.parksystems.com/*
 // @run-at       document-start
@@ -16,7 +16,7 @@
     const BUTTON_ID = "attendance-viewer-button";
     const PANEL_ID = "attendance-viewer-panel";
     const STYLE_ID = "attendance-viewer-style";
-    const CURRENT_VERSION = "6.4.12";
+    const CURRENT_VERSION = "6.4.13";
     const LATEST_SCRIPT_META_URL =
         "https://update.greasyfork.org/scripts/589938/Park%20ERP%20%EA%B7%BC%ED%83%9C%20%EB%A7%9E%EC%B6%A4%20%EB%B3%B4%EA%B8%B0.meta.js";
     const UPDATE_CHECK_CACHE_KEY =
@@ -1198,15 +1198,15 @@
         updateWeekMetric(
             card,
             "required",
-            formatMinutes(summary.requiredWorkMinutes),
+            getWeekAvailability(records,weekStart,now).full ? formatMinutes(summary.requiredWorkMinutes) : "확인 필요",
             ""
         );
 
         updateWeekMetric(
             card,
             "overtime",
-            formatSignedMinutes(summary.overtimeMinutes),
-            getTimeStateClass(summary.overtimeMinutes)
+            getWeekAvailability(records,weekStart,now).ready ? formatSignedMinutes(summary.overtimeMinutes) : "집계 중",
+            getWeekAvailability(records,weekStart,now).ready ? getTimeStateClass(summary.overtimeMinutes) : ""
         );
 
         const todayRecord = records.find(
@@ -1439,13 +1439,13 @@
 
                     ${createTodayCard(
                         "이번주 초과근무",
-                        formatSignedMinutes(summary.weeklyOvertimeMinutes),
-                        getTimeStateClass(summary.weeklyOvertimeMinutes)
+                        summary.availability.ready ? formatSignedMinutes(summary.weeklyOvertimeMinutes) : "집계 중",
+                        summary.availability.ready ? getTimeStateClass(summary.weeklyOvertimeMinutes) : ""
                     )}
 
                     ${createTodayCard(
                         "이번주 필요근무",
-                        formatMinutes(summary.weeklyRequiredMinutes)
+                        summary.availability.full ? formatMinutes(summary.weeklyRequiredMinutes) : "확인 필요"
                     )}
 
                     <article class="attendance-today-card attendance-departure-card ${
@@ -1474,7 +1474,9 @@
                         <div class="attendance-departure-details">
                             <div>
                                 ${
-                                    summary.todayRecord &&
+                                    summary.availability.pending.length || summary.availability.missing.length
+                                        ? '<p>이전 날짜의 조회 범위와 출퇴근 기록을 확인해 주세요. 주간 잔여시간 계산을 보류합니다.</p>'
+                                        : summary.todayRecord &&
                                     summary.todayRecord.workDate === summary.lastWorkDate
                                         ? `
                                             <aside class="attendance-departure-guide">
@@ -1500,7 +1502,7 @@
                         </div>
                     </article>
                 </div>
-                ${!summary.lastWorkDate ? '<div class="attendance-partial-period-note" style="display:flex;gap:7px;font-size:12px;color:#839188;margin:14px 0 0;line-height:1.6"><span aria-hidden="true">ⓘ</span><span>일부 기간 기준입니다. 정확한 퇴근 계산은 월~금 전체를 조회해 주세요.</span></div>' : ""}
+                ${createWeekAvailabilityNote(summary.availability)}
             </section>
         `;
     }
@@ -1579,6 +1581,7 @@
     }
 
     function createManualDepartureCalculator(summary) {
+        if (!summary.availability?.ready) return "";
         const now = getSeoulNow();
         const today = formatDateKey(now);
         const friday = formatDateKey(addDays(getMonday(now), 4));
@@ -1621,6 +1624,7 @@
             getSeoulNow()
         );
         const sectionId = `attendance-week-${week.startDate}`;
+        const availability = getWeekAvailability(week.records,week.startDate);
 
         return `
             <section
@@ -1646,7 +1650,7 @@
                             </strong>
 
                             <span>
-                                근무 대상 ${summary.requiredDayCount}일 ·
+                                ${availability.current ? "이번 주 · 진행 중" : availability.full ? "전체 조회" : "일부 조회"} ·
                                 기록 ${summary.recordedWorkDayCount}일
                             </span>
                         </div>
@@ -1660,13 +1664,13 @@
 
                         ${createWeekMetric(
                             "필요",
-                            formatMinutes(summary.requiredWorkMinutes)
+                            availability.full ? formatMinutes(summary.requiredWorkMinutes) : "확인 필요"
                         )}
 
                         ${createWeekMetric(
                             "초과",
-                            formatSignedMinutes(summary.overtimeMinutes),
-                            getTimeStateClass(summary.overtimeMinutes)
+                            availability.ready ? formatSignedMinutes(summary.overtimeMinutes) : "집계 중",
+                            availability.ready ? getTimeStateClass(summary.overtimeMinutes) : ""
                         )}
                     </div>
                 </button>
@@ -1676,6 +1680,7 @@
                     class="attendance-day-list"
                     hidden>
                     ${week.records.map(createAttendanceRow).join("")}
+                    ${createWeekAvailabilityNote(availability)}
                 </div>
             </section>
         `;
@@ -1761,7 +1766,10 @@
             record.checkInTime ||
             record.checkOutTime;
 
-        const mainText = hasTime
+        const isPastIncomplete = record.workDate < todayKey && requiredMinutes > 0 && !record.checkOutTime;
+        const mainText = isPastIncomplete && record.checkInTime
+            ? `${record.checkInTime} ~ 퇴근 미확인`
+            : hasTime
             ? `${record.checkInTime ?? "--:--"} ~ ${record.checkOutTime ?? "--:--"}`
             : getNonWorkingLabel(record);
 
@@ -1801,7 +1809,7 @@
                     <span>근무시간</span>
                     <strong data-day-value="work">
                         ${
-                            effectiveWorkMinutes > 0
+                            isPastIncomplete ? "미확정" : effectiveWorkMinutes > 0
                                 ? formatMinutes(effectiveWorkMinutes)
                                 : "-"
                         }
@@ -2013,6 +2021,30 @@
         };
     }
 
+    function createWeekAvailabilityNote(state) {
+        let text = "";
+        if (state.missing.length) text = state.missing.map(formatMonthDay).join(", ") + " 기록을 포함해 다시 조회해 주세요.";
+        else if (state.pending.length) text = state.pending.map(formatMonthDay).join(", ") + " 출퇴근 기록이 미완료입니다. ERP 갱신 후 다시 조회해 주세요.";
+        else if (!state.full && !state.current) text = "주간 계산을 위해 월~금 전체를 조회해 주세요.";
+        return text ? `<p style="font-size:12px;color:#839188;margin:14px;line-height:1.6">ⓘ ${escapeHtml(text)}</p>` : "";
+    }
+
+    function getWeekAvailability(records, weekStartDate, now = getSeoulNow()) {
+        const start = parseErpDate(weekStartDate);
+        const dates = Array.from({length:5},(_,i)=>formatDateKey(addDays(start,i)));
+        const today = formatDateKey(now);
+        const current = weekStartDate === formatDateKey(getMonday(now));
+        const byDate = new Map(records.map(record=>[record.workDate,record]));
+        const covered = date => attendanceQueryRange && date >= attendanceQueryRange.startDate && date <= attendanceQueryRange.endDate;
+        const full = dates.every(covered);
+        const missing = dates.filter(date=>date < today && (!covered(date) || !byDate.has(date)));
+        const pending = dates.filter(date=>date < today && covered(date) && byDate.has(date)).filter(date=>{
+            const record=byDate.get(date);
+            return calculateRequiredMinutes(record)>0 && (!record.checkInTime || !record.checkOutTime);
+        });
+        return {current,full,missing,pending,ready:full && !missing.length && !pending.length};
+    }
+
     function groupRecordsByWeek(records) {
         const groups = new Map();
 
@@ -2038,14 +2070,7 @@
             groups.get(key).records.push(record);
         }
 
-        const currentWeek = formatDateKey(getMonday(getSeoulNow()));
-        return [...groups.values()].filter(week => {
-            if (week.startDate === currentWeek) return true;
-            const friday = formatDateKey(addDays(parseErpDate(week.startDate), 4));
-            return attendanceQueryRange &&
-                attendanceQueryRange.startDate <= week.startDate &&
-                attendanceQueryRange.endDate >= friday;
-        }).sort((left, right) =>
+        return [...groups.values()].sort((left, right) =>
             left.startDate.localeCompare(right.startDate)
         );
     }
@@ -2220,6 +2245,12 @@
             todayTarget,
             requiredTodayMinutes
         };
+        common.availability = getWeekAvailability(records,weekStartKey,now);
+        if (todayKey === lastWorkDate && !common.availability.ready) {
+            common.availableCheckOutTime = "계산 보류";
+            common.canLeaveNow = false;
+            common.availableCheckOutClass = "";
+        }
 
         if (!todayRecord) {
             return {
