@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Park ERP 근태 맞춤 보기
 // @namespace    attendance-viewer
-// @version      6.4.11
+// @version      6.4.12
 // @description  Park ERP 근무내역을 실시간 오늘 상태와 주차별 요약으로 표시합니다.
 // @match        *://erp.parksystems.com/*
 // @run-at       document-start
@@ -16,7 +16,7 @@
     const BUTTON_ID = "attendance-viewer-button";
     const PANEL_ID = "attendance-viewer-panel";
     const STYLE_ID = "attendance-viewer-style";
-    const CURRENT_VERSION = "6.4.11";
+    const CURRENT_VERSION = "6.4.12";
     const LATEST_SCRIPT_META_URL =
         "https://update.greasyfork.org/scripts/589938/Park%20ERP%20%EA%B7%BC%ED%83%9C%20%EB%A7%9E%EC%B6%A4%20%EB%B3%B4%EA%B8%B0.meta.js";
     const UPDATE_CHECK_CACHE_KEY =
@@ -2609,6 +2609,13 @@
         );
     }
 
+    function isUnpaidLeave(record) {
+        return [record?.status, record?.workItem, record?.workStatus].some(value => {
+            const label = String(value ?? "").replace(/\s/g, "");
+            return label === "무급휴가" || /^(?:병가|휴가)[（(]무급[）)]$/.test(label);
+        });
+    }
+
     function calculateRequiredMinutes(record) {
         if (!record) {
             return STANDARD_WORK_MINUTES;
@@ -2616,7 +2623,8 @@
 
         if (
             record.isWeekend ||
-            record.isHoliday
+            record.isHoliday ||
+            isUnpaidLeave(record)
         ) {
             return 0;
         }
