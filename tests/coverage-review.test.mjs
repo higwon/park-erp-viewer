@@ -9,6 +9,28 @@ function run(body){
  vm.runInNewContext(code.replace(/\}\)\(\);\s*$/,body+'\n})();'),context);
  return context.result;
 }
+test('Thursday partial query still displays 81 accumulated overtime minutes',()=>{
+ const result=run(`
+ getSeoulNow=()=>new Date(2026,11,10,12);
+ attendanceQueryRange={startDate:'20261207',endDate:'20261210'};
+ const records=[
+ {WkDate:'20261207',WeekName:'월',BeginTimeN:'0941',EndTimeN:'1923'},
+ {WkDate:'20261208',WeekName:'화',BeginTimeN:'0954',EndTimeN:'1919'},
+ {WkDate:'20261209',WeekName:'수',BeginTimeN:'0944',EndTimeN:'1858'},
+ {WkDate:'20261210',WeekName:'목'}].map(toAttendanceRecord);
+ attendanceRecords=records;
+ const summary=calculateTodaySummary(records);
+ globalThis.result={extra:summary.weeklyOvertimeMinutes,required:summary.weeklyRequiredMinutes,
+ html:createTodayStatus(summary),week:createWeekSection(groupRecordsByWeek(records)[0])};
+ `);
+ assert.equal(result.extra,81);
+ assert.equal(result.required,1920);
+ for(const html of [result.html,result.week]){
+   assert.match(html,/\+1시간 21분/);
+   assert.match(html,/조회분 기준/);
+   assert.doesNotMatch(html,/집계 중|확인 필요/);
+ }
+});
 test('review current behavior across incomplete and completed weeks',()=>{
  const result=run(`
  getSeoulNow=()=>new Date(2026,11,11,12);

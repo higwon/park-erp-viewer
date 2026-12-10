@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Park ERP 근태 맞춤 보기
 // @namespace    attendance-viewer
-// @version      6.4.13
+// @version      6.4.14
 // @description  Park ERP 근무내역을 실시간 오늘 상태와 주차별 요약으로 표시합니다.
 // @match        *://erp.parksystems.com/*
 // @run-at       document-start
@@ -16,7 +16,7 @@
     const BUTTON_ID = "attendance-viewer-button";
     const PANEL_ID = "attendance-viewer-panel";
     const STYLE_ID = "attendance-viewer-style";
-    const CURRENT_VERSION = "6.4.13";
+    const CURRENT_VERSION = "6.4.14";
     const LATEST_SCRIPT_META_URL =
         "https://update.greasyfork.org/scripts/589938/Park%20ERP%20%EA%B7%BC%ED%83%9C%20%EB%A7%9E%EC%B6%A4%20%EB%B3%B4%EA%B8%B0.meta.js";
     const UPDATE_CHECK_CACHE_KEY =
@@ -1198,15 +1198,15 @@
         updateWeekMetric(
             card,
             "required",
-            getWeekAvailability(records,weekStart,now).full ? formatMinutes(summary.requiredWorkMinutes) : "확인 필요",
+            formatMinutes(summary.requiredWorkMinutes) + (getWeekAvailability(records,weekStart,now).full ? "" : " · 조회분 기준"),
             ""
         );
 
         updateWeekMetric(
             card,
             "overtime",
-            getWeekAvailability(records,weekStart,now).ready ? formatSignedMinutes(summary.overtimeMinutes) : "집계 중",
-            getWeekAvailability(records,weekStart,now).ready ? getTimeStateClass(summary.overtimeMinutes) : ""
+            formatSignedMinutes(summary.overtimeMinutes),
+            getTimeStateClass(summary.overtimeMinutes)
         );
 
         const todayRecord = records.find(
@@ -1438,14 +1438,14 @@
                     )}
 
                     ${createTodayCard(
-                        "이번주 초과근무",
-                        summary.availability.ready ? formatSignedMinutes(summary.weeklyOvertimeMinutes) : "집계 중",
-                        summary.availability.ready ? getTimeStateClass(summary.weeklyOvertimeMinutes) : ""
+                        "누적 초과·부족",
+                        formatSignedMinutes(summary.weeklyOvertimeMinutes),
+                        getTimeStateClass(summary.weeklyOvertimeMinutes)
                     )}
 
                     ${createTodayCard(
-                        "이번주 필요근무",
-                        summary.availability.full ? formatMinutes(summary.weeklyRequiredMinutes) : "확인 필요"
+                        summary.availability.full ? "이번주 필요근무" : "필요근무 · 조회분 기준",
+                        formatMinutes(summary.weeklyRequiredMinutes)
                     )}
 
                     <article class="attendance-today-card attendance-departure-card ${
@@ -1664,13 +1664,13 @@
 
                         ${createWeekMetric(
                             "필요",
-                            availability.full ? formatMinutes(summary.requiredWorkMinutes) : "확인 필요"
+                            formatMinutes(summary.requiredWorkMinutes) + (availability.full ? "" : " · 조회분 기준")
                         )}
 
                         ${createWeekMetric(
-                            "초과",
-                            availability.ready ? formatSignedMinutes(summary.overtimeMinutes) : "집계 중",
-                            availability.ready ? getTimeStateClass(summary.overtimeMinutes) : ""
+                            "누적 초과·부족",
+                            formatSignedMinutes(summary.overtimeMinutes),
+                            getTimeStateClass(summary.overtimeMinutes)
                         )}
                     </div>
                 </button>
